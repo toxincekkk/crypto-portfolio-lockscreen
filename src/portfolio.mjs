@@ -5,6 +5,11 @@ const ONE_CENT = SCALE / 100n;
 const KNOWN_FIAT = new Set(['EUR', 'USD', 'GBP', 'CHF', 'PLN', 'CZK', 'HUF', 'RON', 'SEK', 'NOK', 'DKK', 'AUD', 'CAD', 'JPY', 'SGD', 'NZD', 'HKD', 'AED', 'BRL', 'MXN', 'BGN', 'ISK', 'TRY', 'ZAR', 'ILS']);
 const BRIDGES = ['USD', 'USDC', 'USDT', 'GBP'];
 
+export function marketAssetTypes(pairs) {
+  return Object.fromEntries([...new Set(Object.keys(pairs).flatMap(pair => pair.split('-')))]
+    .map(symbol => [symbol, KNOWN_FIAT.has(symbol) ? 'fiat' : 'crypto']));
+}
+
 export function decimal(value) {
   if (typeof value !== 'string' || value.length > 50 || !/^-?\d+(?:\.\d{1,18})?$/.test(value)) return null;
   const [whole, fraction = ''] = value.replace(/^-/, '').split('.');
@@ -30,6 +35,26 @@ export function normalizeBalances(raw) {
   });
 }
 
+export function mergeBalances(rows) {
+  const amounts = new Map();
+  for (const [symbol, ...values] of rows) {
+    if (!SYMBOL.test(symbol) || !values.length) throw new UpstreamError('malformed_balances');
+    let sum = amounts.get(symbol) ?? 0n;
+    for (const value of values) {
+      const text = Number.isFinite(value) ? value.toLocaleString('en-US', { useGrouping: false, maximumFractionDigits: 18 }) : value;
+      const amount = decimal(text);
+      if (amount === null || amount < 0n) throw new UpstreamError('malformed_balances');
+      sum += amount;
+    }
+    amounts.set(symbol, sum);
+  }
+  return [...amounts].map(([currency, amount]) => {
+    const digits = amount.toString().padStart(19, '0');
+    const total = `${digits.slice(0, -18)}.${digits.slice(-18)}`.replace(/\.?0+$/, '');
+    return { currency, total };
+  });
+}
+
 export function normalizeCurrencies(raw) {
   const data = raw?.data ?? raw;
   if (!data || Array.isArray(data) || typeof data !== 'object') throw new UpstreamError('malformed_currency_catalog');
@@ -41,21 +66,21 @@ export function normalizeCurrencies(raw) {
   return Object.fromEntries(entries);
 }
 
-export function normalizeMarket(raw, now) {
+export function normalizeMarket(raw, now, region = REGION) {
   const timestamp = raw?.metadata?.timestamp;
   if (!Array.isArray(raw?.data) || !Number.isSafeInteger(timestamp) || timestamp <= 0 || timestamp > now + 60_000) {
     throw new UpstreamError('malformed_tickers');
   }
   if (now - timestamp > 5 * 60_000) throw new UpstreamError('stale_upstream_prices');
   const entries = raw.data.flatMap(ticker => {
-    if (ticker?.region !== REGION || typeof ticker.symbol !== 'string') return [];
+    if (ticker?.region !== region || typeof ticker.symbol !== 'string') return [];
     const [base, quote, extra] = ticker.symbol.split(/[/-]/);
     const bid = decimal(ticker.bid), ask = decimal(ticker.ask);
     if (!SYMBOL.test(base) || !SYMBOL.test(quote ?? '') || extra !== undefined || bid === null || ask === null || bid <= 0n || ask < bid) return [];
     return [[`${base}-${quote}`, { bid: ticker.bid, ask: ticker.ask }]];
   });
   if (!entries.length) throw new UpstreamError('no_usable_tickers');
-  return { timestamp, pairs: Object.fromEntries(entries), region: REGION };
+  return { timestamp, pairs: Object.fromEntries(entries), region };
 }
 
 export function priceInEur(pairs, symbol) {
@@ -99,7 +124,7 @@ export function referencePrices(secret) {
   } catch { return {}; }
 }
 
-export function buildPortfolio(balances, market, currencies, references, timestamp, excluded = new Set()) {
+export function buildPortfolio(balances, market, currencies, references, timestamp, excluded = new Set(), source = SOURCE) {
   const assets = [];
   let valueSum = 0n, costSum = 0n, positionCount = 0;
   let valuationComplete = true, costBasisComplete = true;
@@ -143,7 +168,7 @@ export function buildPortfolio(balances, market, currencies, references, timesta
     profitLoss: number(totalPnl), profitLossPercent: totalPnl === null ? null : percent(totalPnl, costSum),
     change24h: null, change24hPercent: null,
     assets: assets.map(({ value, ...asset }) => ({ ...asset, allocationPercent: valuationComplete && value !== null ? percent(value, valueSum) : null })),
-    history: [], timestamp, pricesTimestamp: market.timestamp, source: SOURCE, currency: 'EUR', region: REGION,
+    history: [], timestamp, pricesTimestamp: market.timestamp, source, currency: 'EUR', region: market.region,
     stale: false, valuationComplete, costBasisComplete, unresolvedSymbols, empty: positionCount === 0,
   };
 }

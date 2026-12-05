@@ -29,7 +29,7 @@ function validPortfolio(data) {
   return typeof data?.source === 'string' && data.source.length > 0 && data.currency === 'EUR' && Number.isSafeInteger(data.timestamp) &&
     (data.totalValue === null || isNumber(data.totalValue)) && typeof data.stale === 'boolean' &&
     typeof data.costBasisComplete === 'boolean' && Array.isArray(data.history) && Array.isArray(data.assets) &&
-    data.assets.every(asset => /^[A-Z0-9]{1,16}$/.test(asset?.symbol ?? '') && isNumber(asset.quantity));
+    data.assets.every(asset => /^[A-Z0-9_]{1,16}(?:\.[A-Z0-9]{1,5})?$/.test(asset?.symbol ?? '') && isNumber(asset.quantity));
 }
 
 function settings() {
@@ -82,6 +82,7 @@ async function requestPortfolio(connection) {
   const status = request.response?.statusCode;
   if (status === 401 || status === 403) throw new Error('unauthorized');
   if (data?.error === 'revolut_not_configured') throw new Error('revolut_not_configured');
+  if (data?.error === 'exchange_not_configured' || data?.error === 'invalid_exchange') throw new Error('exchange_not_configured');
   if (status !== 200 || !validPortfolio(data)) throw new Error('unavailable');
   return data;
 }
@@ -103,6 +104,7 @@ async function loadPortfolio(connection) {
       return { notice: 'Check the widget token' };
     }
     if (error.message === 'revolut_not_configured') return { notice: 'Waiting for Revolut X' };
+    if (error.message === 'exchange_not_configured') return { notice: 'Check the Worker exchange settings' };
     try {
       const { file, path } = cachedFile();
       const saved = file.fileExists(path) ? JSON.parse(file.readString(path)) : null;

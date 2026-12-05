@@ -1,5 +1,6 @@
-import { Revolut, UpstreamError, credentialsConfigured, HOUR, REGION, SOURCE, SYMBOL } from './revolut.mjs';
-import { buildPortfolio, decimal, normalizeBalances, normalizeCurrencies, normalizeMarket, publicPrice, referencePrices } from './portfolio.mjs';
+import { Revolut, UpstreamError, HOUR, REGION, SYMBOL } from './revolut.mjs';
+import { exchangeConfig, extraExchange, storeName } from './exchanges.mjs';
+import { buildPortfolio, decimal, marketAssetTypes, normalizeBalances, normalizeCurrencies, normalizeMarket, publicPrice, referencePrices } from './portfolio.mjs';
 
 const MINUTE = 60_000;
 const DAY = 24 * HOUR;
@@ -97,13 +98,22 @@ export default {
     if (!await authorizedClient(request.headers.get('Authorization'), env)) return failure('unauthorized', 401, { 'WWW-Authenticate': 'Bearer' });
     const params = parameters(url);
     if (!params) return failure('invalid_parameters', 400);
-    try { return await env.PORTFOLIO.getByName('primary').fetch(`https://portfolio.internal${url.pathname}${url.search}`); }
-    catch { return failure('temporarily_unavailable', 503, { 'Retry-After': '60' }); }
+    try {
+      const store = env.PORTFOLIO.getByName(storeName(exchangeConfig(env)));
+      return await store.fetch(`https://portfolio.internal${url.pathname}${url.search}`);
+    } catch (error) {
+      if (error instanceof UpstreamError && error.code === 'invalid_exchange') return failure(error.code, 503);
+      return failure('temporarily_unavailable', 503, { 'Retry-After': '60' });
+    }
   },
 
   scheduled(_event, env, ctx) {
-    if (credentialsConfigured(env) && TOKEN.test(env.WIDGET_ACCESS_TOKEN ?? '')) {
-      ctx.waitUntil(env.PORTFOLIO.getByName('primary').fetch('https://portfolio.internal/refresh').then(() => {}));
+    if (!TOKEN.test(env.WIDGET_ACCESS_TOKEN ?? '')) return;
+    let config;
+    try { config = exchangeConfig(env); }
+    catch { return; }
+    if (config.configured) {
+      ctx.waitUntil(env.PORTFOLIO.getByName(storeName(config)).fetch('https://portfolio.internal/refresh').then(() => {}));
     }
   },
 };
@@ -112,11 +122,21 @@ export class PortfolioStore {
   constructor(ctx, env) {
     this.storage = ctx.storage;
     this.env = env;
-    this.revolut = new Revolut(env);
+    this.config = exchangeConfig(env);
+    this.revolut = this.config.id === 'revolut' ? new Revolut({ REVOLUT_API_KEY: this.config.key, REVOLUT_PRIVATE_KEY: this.config.secret }) : null;
+    this.exchange = extraExchange(this.config, {
+      cache: async (key, task) => (await this.#cached(key, DAY, task)).value,
+      nonce: () => this.#nextKrakenNonce(),
+    });
     this.excluded = new Set((env.EXCLUDED_ASSETS ?? '').split(',').map(code => code.trim().toUpperCase()).filter(code => SYMBOL.test(code)));
     this.pending = new Map();
     this.storage.sql.exec('CREATE TABLE IF NOT EXISTS samples (bucket INTEGER PRIMARY KEY, timestamp INTEGER NOT NULL, total REAL NOT NULL)');
     this.storage.sql.exec('CREATE TABLE IF NOT EXISTS widget_claims (nonce TEXT PRIMARY KEY, device TEXT NOT NULL, expiry INTEGER NOT NULL)');
+  }
+
+  #nextKrakenNonce() {
+    this.storage.sql.exec('CREATE TABLE IF NOT EXISTS exchange_nonce (id INTEGER PRIMARY KEY, value INTEGER NOT NULL)');
+    return this.storage.sql.exec('INSERT INTO exchange_nonce (id, value) VALUES (1, ?) ON CONFLICT(id) DO UPDATE SET value = MAX(exchange_nonce.value + 1, excluded.value) RETURNING value', Date.now() * 1000).one().value;
   }
 
   async #claimWidget(request) {
@@ -165,19 +185,22 @@ export class PortfolioStore {
   }
 
   #market() {
-    return this.#cached('market', QUOTE_TTL, async () => normalizeMarket(await this.revolut.tickers(), Date.now()));
+    return this.#cached('market', QUOTE_TTL, async () => this.exchange
+      ? this.exchange.market()
+      : normalizeMarket(await this.revolut.tickers(), Date.now()));
   }
 
   async #refresh() {
-    if (!credentialsConfigured(this.env)) throw new UpstreamError('revolut_not_configured');
+    if (!this.config.configured) throw new UpstreamError(this.exchange ? 'exchange_not_configured' : 'revolut_not_configured');
     return this.#cached('portfolio', QUOTE_TTL, async () => {
       // Fetch authenticated balances first so a market failure cannot hide an auth failure.
-      const balances = normalizeBalances(await this.revolut.balances());
+      const balances = normalizeBalances(await (this.exchange ?? this.revolut).balances());
       const market = await this.#market();
       if (market.stale) throw new UpstreamError(market.reason);
-      const catalog = await this.#cached('catalog', DAY, async () => normalizeCurrencies(await this.revolut.currencies()));
+      const catalog = this.exchange ? { value: marketAssetTypes(market.value.pairs) }
+        : await this.#cached('catalog', DAY, async () => normalizeCurrencies(await this.revolut.currencies()));
       const now = Date.now();
-      const portfolio = buildPortfolio(balances, market.value, catalog.value, referencePrices(this.env.PORTFOLIO_REFERENCE), now, this.excluded);
+      const portfolio = buildPortfolio(balances, market.value, catalog.value, referencePrices(this.env.PORTFOLIO_REFERENCE), now, this.excluded, this.config.source);
       if (catalog.stale) portfolio.catalogStale = true;
       if (portfolio.totalValue !== null) {
         this.storage.sql.exec('INSERT OR IGNORE INTO samples (bucket, timestamp, total) VALUES (?, ?, ?)', Math.floor(now / SAMPLE), now, portfolio.totalValue);
@@ -211,6 +234,7 @@ export class PortfolioStore {
   }
 
   async #trades({ trades, quote, days, cursor }) {
+    if (this.exchange) return failure('exchange_history_not_supported', 501);
     const market = await this.#market();
     if (!Object.hasOwn(market.value.pairs, `${trades}-${quote}`)) return failure('pair_not_available', 404);
     const payload = await this.revolut.trades(trades, quote, days, cursor);
@@ -219,10 +243,11 @@ export class PortfolioStore {
       if (!Number.isSafeInteger(row?.tdt) || !['buy', 'sell'].includes(row.s) || decimal(row.p) === null || decimal(row.q) === null) throw new UpstreamError('malformed_trades');
       return { timestamp: row.tdt, side: row.s, price: row.p, quantity: row.q, priceCurrency: row.pc, quantityCurrency: row.qc };
     });
-    return json({ source: SOURCE, symbol: trades, quote, entries, nextCursor: payload.metadata.next_cursor ?? null, coverage: 'exchange_trades_only', costBasisComplete: false });
+    return json({ source: this.config.source, symbol: trades, quote, entries, nextCursor: payload.metadata.next_cursor ?? null, coverage: 'exchange_trades_only', costBasisComplete: false });
   }
 
   async #transactions({ transactions, days, cursor }) {
+    if (this.exchange) return failure('exchange_history_not_supported', 501);
     const payload = await this.revolut.transactions(transactions, days, cursor);
     if (!Array.isArray(payload?.data) || !payload.metadata) throw new UpstreamError('malformed_transactions');
     const leg = data => {
@@ -235,13 +260,14 @@ export class PortfolioStore {
       return { timestamp: row.created_date, processedTimestamp: row.processed_date ?? null,
         type: row.type, status: row.status, source: leg(row.source), destination: leg(row.destination) };
     }).filter(row => row.source?.currency === transactions || row.destination?.currency === transactions);
-    return json({ source: SOURCE, symbol: transactions, entries, nextCursor: payload.metadata.next_cursor ?? null, coverage: 'transactions_net_of_fees', costBasisComplete: false });
+    return json({ source: this.config.source, symbol: transactions, entries, nextCursor: payload.metadata.next_cursor ?? null, coverage: 'transactions_net_of_fees', costBasisComplete: false });
   }
 
   async #marketResponse({ symbol, hours, candles }) {
+    if (this.exchange && candles) return failure('exchange_candles_not_supported', 501);
     const market = await this.#market();
     const value = market.value;
-    const result = { source: SOURCE, region: REGION, currency: 'EUR', timestamp: value.timestamp, stale: market.stale };
+    const result = { source: this.config.source, region: value.region, currency: 'EUR', timestamp: value.timestamp, stale: market.stale };
     if (!symbol) {
       const symbols = [...new Set(Object.keys(value.pairs).map(pair => pair.split('-')[0]))];
       return json({ ...result, assets: symbols.map(code => publicPrice(value.pairs, code)).filter(Boolean) });
@@ -273,7 +299,7 @@ export class PortfolioStore {
           const portfolio = await this.#portfolio(24);
           if (!p.symbol) return json(portfolio);
           const asset = portfolio.assets.find(candidate => candidate.symbol === p.symbol);
-          return asset ? json({ asset, timestamp: portfolio.timestamp, source: SOURCE, stale: portfolio.stale }) : failure('asset_not_held', 404);
+          return asset ? json({ asset, timestamp: portfolio.timestamp, source: this.config.source, stale: portfolio.stale }) : failure('asset_not_held', 404);
         }
         case '/history': {
           if (p.trades) return await this.#trades(p);
@@ -282,7 +308,8 @@ export class PortfolioStore {
         }
         case '/diagnostics': {
           const [portfolio, market] = await Promise.all([this.storage.get('portfolio'), this.storage.get('market')]);
-          return json({ source: SOURCE, region: REGION, revolutConfigured: credentialsConfigured(this.env),
+          return json({ source: this.config.source, region: this.exchange ? null : REGION, exchangeConfigured: this.config.configured,
+            ...(this.exchange ? {} : { revolutConfigured: this.config.configured }),
             lastPortfolioTimestamp: portfolio?.value?.timestamp ?? null, lastMarketTimestamp: market?.value?.timestamp ?? null,
             lastPortfolioError: portfolio?.error ?? null, lastUpstreamStatus: portfolio?.status || null,
             lastMarketError: market?.error ?? null, historyPoints: this.storage.sql.exec('SELECT COUNT(*) AS count FROM samples').one().count });

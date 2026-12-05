@@ -1,23 +1,38 @@
-# Connect another exchange
+# Connect your exchange
 
-This repository ships a Revolut X adapter. The iPhone layouts and Android shortcut can display another exchange if its adapter returns the same authenticated EUR portfolio response. Each exchange uses its own key format, permissions, signing, balance schema, and market endpoints.
+Choose one exchange per Worker. Use a dedicated API key with read access only and keep the API credentials in Cloudflare Worker secrets. Scriptable and the Android shortcut need only the Worker URL and your widget token.
 
-## Exchanges with read-only balance access
+## Revolut X
 
-| Exchange | Minimum access to look for | Balance endpoint |
-| --- | --- | --- |
-| Kraken Spot | **Query Funds** on an API key. Leave orders and withdrawals disabled. | [`POST /0/private/Balance`](https://docs.kraken.com/api-reference/account-data/get-account-balance) |
-| Coinbase Advanced Trade | CDP key scoped to your portfolio with **view** access. Leave trade and transfer access disabled. | [`GET /api/v3/brokerage/accounts`](https://docs.cdp.coinbase.com/api-reference/advanced-trade-api/rest-api/accounts/list-accounts) |
-| Binance Spot | An API Management key with read access to **USER_DATA**. Keep trading and withdrawals disabled. | [`GET /api/v3/account`](https://developers.binance.com/docs/binance-spot-api-docs/rest-api/account-endpoints#account-information-user_data) |
+1. In a private folder outside the repository, generate a key pair with [OpenSSL](https://github.com/openssl/openssl/wiki/Binaries). On Unix-like systems, run `umask 077` first.
 
-Availability may differ by country, account type, and provider. Verify the permissions for the particular account before generating a key. [Kraken API key permissions](https://support.kraken.com/articles/how-to-create-an-api-key-on-kraken-pro) · [Coinbase Advanced Trade endpoints](https://docs.cdp.coinbase.com/coinbase-app/advanced-trade-apis/rest-api) · [Binance Spot request security](https://developers.binance.com/en/docs/products/spot/rest-api)
+   ```bash
+   openssl genpkey -algorithm ed25519 -out private.pem
+   openssl pkey -in private.pem -pubout -out public.pem
+   ```
 
-## Adapter checklist
+2. Open [Revolut X API keys](https://exchange.revolut.com/account/api-keys). Create a key with **Account overview** access and paste all of `public.pem`, including the `BEGIN` and `END` lines. [Revolut X key setup guide](https://developer.revolut.com/docs/guides/crypto-exchange/get-started/create-an-api-key)
+3. Use `EXCHANGE=revolut`. Set `EXCHANGE_API_KEY` to the API key issued by Revolut X and `EXCHANGE_API_SECRET` to the full contents of `private.pem`.
 
-1. Implement the exchange’s documented signing and balance read in your Worker, using the [Revolut X client](../src/revolut.mjs) as a structural example. Kraken uses a signed `POST` to read balances. Match the intent and permissions of the endpoint, even when the exchange’s read method uses `POST`.
-2. Read all balance pages. Normalize symbols and available, reserved, and staked amounts according to that exchange’s meaning of each field. Include each unit only once.
-3. Use public market quotes to calculate EUR values. Supply a clearly labeled conversion path when necessary. Return `null` for valuation and cost basis when you cannot determine them reliably.
-4. Preserve the Widget API’s HTTPS bearer-token interface, `/portfolio` response fields, timestamps, stale behavior, and EUR currency. Identify the exchange in the `source` field. Keep exchange credentials in Worker Secrets.
-5. Test authentication, fresh and stale data, and an empty account before pointing a widget at the new Worker. Disable trade, transfer, and withdrawal permissions on the key.
+## Kraken Spot
 
-The three alternatives above are documented starting points for adapters. The repository’s ready-to-deploy backend authenticates to Revolut X.
+1. In Kraken Pro, open **Settings → API → Create API key**. Under **Funds permissions**, select **Query** (also called **Query Funds**). Leave orders and withdrawals disabled. Use a key without an API-key-specific one-time password, which this integration does not send. [Kraken Pro API key guide](https://support.kraken.com/articles/how-to-create-an-api-key-on-kraken-pro) · [Balance API](https://docs.kraken.com/api-reference/account-data/get-account-balance)
+2. Use `EXCHANGE=kraken`. Set `EXCHANGE_API_KEY` to the API key and `EXCHANGE_API_SECRET` to the Base64 private key issued by Kraken.
+
+## Coinbase Advanced Trade
+
+1. Create a **Secret API Key** in the [Coinbase Developer Platform](https://portal.cdp.coinbase.com/api-keys/secret). Select your portfolio and grant **View** access. Select **ECDSA** as the signature algorithm. [Coinbase key setup guide](https://docs.cdp.coinbase.com/coinbase-app/authentication-authorization/api-key-authentication) · [Advanced Trade account permissions](https://docs.cdp.coinbase.com/api-reference/advanced-trade-api/rest-api/accounts/list-accounts)
+2. Use `EXCHANGE=coinbase`. Set `EXCHANGE_API_KEY` to the full key name (`organizations/…/apiKeys/…`) and `EXCHANGE_API_SECRET` to the full ECDSA private PEM from Coinbase, including its `BEGIN` and `END` lines.
+
+## Binance Spot
+
+1. Open [Binance API Management](https://www.binance.com/en/my/settings/api-management) and choose **Create API → System generated** for an HMAC key. Use **Enable Reading** only. [Binance key setup guide](https://www.binance.com/en/support/faq/detail/360002502072) · [Spot account API](https://developers.binance.com/docs/binance-spot-api-docs/rest-api/account-endpoints#account-information-user_data)
+2. Use `EXCHANGE=binance`. Set `EXCHANGE_API_KEY` to the API Key and `EXCHANGE_API_SECRET` to the Secret Key.
+
+This adapter covers the Spot wallet on Binance.com. Binance.US uses a separate API. Binance.com API access can vary by region and by the Worker’s outgoing network location.
+
+## Finish setup
+
+Return to [Deploy the Worker](../README.md#2-deploy-the-worker) with your exchange ID, the two exchange credentials, and your widget token.
+
+Each adapter supplies balances and available EUR valuations to the same iPhone widgets and Android shortcut. The Worker records portfolio snapshots from your first successful sync. A full 24-hour chart needs a day of snapshots. The detailed exchange trades, transaction summaries, and candlestick endpoints are available for Revolut X. Unrealized P&L uses the [optional entry prices](../README.md#quick-start) you supply.

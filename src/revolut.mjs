@@ -3,7 +3,7 @@ const PREFIX = '/api/1.0';
 const encoder = new TextEncoder();
 export const SOURCE = 'Revolut X';
 export const REGION = 'EEA';
-export const SYMBOL = /^[A-Z0-9]{1,16}$/;
+export const SYMBOL = /^[A-Z0-9_]{1,16}(?:\.[A-Z0-9]{1,5})?$/;
 export const HOUR = 3_600_000;
 
 export class UpstreamError extends Error {
