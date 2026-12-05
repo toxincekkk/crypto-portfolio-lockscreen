@@ -20,6 +20,7 @@ const HEIGHT = 70;
 const eur = new Intl.NumberFormat('en-IE', { style: 'currency', currency: 'EUR', minimumFractionDigits: 2, maximumFractionDigits: 2 });
 const percentage = new Intl.NumberFormat('en-IE', { style: 'percent', minimumFractionDigits: 1, maximumFractionDigits: 1 });
 const share = new Intl.NumberFormat('en-IE', { style: 'percent', maximumFractionDigits: 0 });
+const syncTime = new Intl.DateTimeFormat('en-IE', { hour: '2-digit', minute: '2-digit', hourCycle: 'h23' });
 const isNumber = value => typeof value === 'number' && Number.isFinite(value);
 const money = value => isNumber(value) ? eur.format(value) : '—';
 const relative = value => isNumber(value) ? percentage.format(value / 100) : '—';
@@ -27,6 +28,7 @@ const signed = (value, formatter) => `${isNumber(value) && value > 0 ? '+' : ''}
 
 function validPortfolio(data) {
   return typeof data?.source === 'string' && data.source.length > 0 && data.currency === 'EUR' && Number.isSafeInteger(data.timestamp) &&
+    Number.isFinite(new Date(data.timestamp).getTime()) &&
     (data.totalValue === null || isNumber(data.totalValue)) && typeof data.stale === 'boolean' &&
     typeof data.costBasisComplete === 'boolean' && Array.isArray(data.history) && Array.isArray(data.assets) &&
     data.assets.every(asset => /^[A-Z0-9_]{1,16}(?:\.[A-Z0-9]{1,5})?$/.test(asset?.symbol ?? '') && isNumber(asset.quantity));
@@ -203,26 +205,28 @@ function pnlText(data) {
     data.empty ? 'No crypto holdings' : !data.valuationComplete ? 'EUR price unavailable' : 'Cost basis incomplete';
 }
 
-function renderCanvas({ data, notice }) {
+function renderCanvas({ data, notice }, width = WIDTH) {
   const ctx = new DrawContext();
-  ctx.size = new Size(WIDTH, HEIGHT);
+  ctx.size = new Size(width, HEIGHT);
   ctx.opaque = false;
   ctx.respectScreenScale = true;
-  text(ctx, TITLE, 5, 2, 99, 12, 8.7, INK, 'bold');
+  const content = width - 10;
+  text(ctx, data?.stale ? 'Stale data' : TITLE, 5, 2, data ? width - 44 : content, 12, 8.7, INK, 'bold');
   if (!data) {
-    text(ctx, notice, 5, 23, 148, 30, 13.5, INK, 'medium');
+    text(ctx, notice, 5, 23, content, 30, 13.5, INK, 'medium');
     return ctx.getImage();
   }
-  const period = data.stale ? 'Stale data' : isNumber(data.change24h) ? '24h' : 'Since setup';
-  text(ctx, period, 105, 2, 48, 12, 7.8, SECONDARY, 'medium', 'right');
-  text(ctx, money(data.totalValue), 5, 12, 148, 30, 25.5, INK, 'bold');
-  text(ctx, pnlText(data), 5, 40, 148, 13, 9.7, INK, 'medium');
+  text(ctx, syncTime.format(data.timestamp), width - 39, 2, 34, 12, 8.7, SECONDARY, 'medium', 'right');
+  const amount = money(data.totalValue);
+  const amountSize = Math.min(25.5, content / (amount.length * 0.6));
+  text(ctx, amount, 5, 12, content, 30, amountSize, INK, 'bold');
+  text(ctx, pnlText(data), 5, 40, content, 13, 9.7, INK, 'medium');
   const assets = data.assets;
   const showShare = assets.length > 0 && assets.length <= 2 && assets.every(asset => asset.symbol.length <= 4 && isNumber(asset.allocationPercent));
-  chart(ctx, data, 5, 52, showShare ? 102 : 148, 16);
+  chart(ctx, data, 5, 52, showShare ? content - 46 : content, 16);
   if (showShare) {
     assets.forEach((asset, index) => {
-      text(ctx, `${asset.symbol} ${share.format(asset.allocationPercent / 100)}`, 109, 49 + index * 9.5, 44, 11, 7.4, SECONDARY, 'medium', 'right');
+      text(ctx, `${asset.symbol} ${share.format(asset.allocationPercent / 100)}`, width - 49, 49 + index * 9.5, 44, 11, 7.4, SECONDARY, 'medium', 'right');
     });
   }
   return ctx.getImage();
@@ -287,12 +291,39 @@ function makeWidget(result, family = 'accessoryRectangular') {
   widget.setPadding(0, 0, 0, 0);
   widget.url = URLScheme.forRunningScript();
   widget.refreshAfterDate = new Date(Date.now() + REFRESH_MS);
-  const large = family === 'large';
-  if (large) widget.backgroundColor = new Color(SURFACE);
-  else widget.addAccessoryWidgetBackground = false;
-  const image = widget.addImage(large ? renderLargeCanvas(result) : renderCanvas(result));
+  if (family === 'large') {
+    widget.backgroundColor = new Color(SURFACE);
+    const image = widget.addImage(renderLargeCanvas(result));
+    image.centerAlignImage();
+    image.applyFittingContentMode();
+    return widget;
+  }
+
+  widget.addAccessoryWidgetBackground = false;
+  const row = widget.addStack();
+  row.centerAlignContent();
+  const canRefresh = family === 'accessoryRectangular' && typeof row.setAction === 'function' && parseInt(Device.systemVersion(), 10) >= 17;
+  const buttonWidth = 30;
+  const gap = 2;
+  const contentWidth = canRefresh ? WIDTH - buttonWidth - gap : WIDTH;
+  const image = row.addImage(renderCanvas(result, contentWidth));
+  image.imageSize = new Size(contentWidth, HEIGHT);
   image.centerAlignImage();
   image.applyFittingContentMode();
+  if (canRefresh) {
+    row.spacing = gap;
+    const refresh = row.addStack();
+    refresh.size = new Size(buttonWidth, 42);
+    refresh.centerAlignContent();
+    refresh.cornerRadius = 9;
+    refresh.backgroundColor = new Color(SECONDARY, 0.14);
+    refresh.addSpacer();
+    const icon = refresh.addText('↻');
+    icon.font = Font.mediumSystemFont(18);
+    icon.textColor = new Color(INK);
+    refresh.addSpacer();
+    refresh.setAction('Refresh portfolio', { id: 'refresh-portfolio' });
+  }
   return widget;
 }
 
@@ -305,9 +336,9 @@ async function showOverview(connection, result) {
     header.height = 63;
     header.addText(state.data ? money(state.data.totalValue) : 'Crypto Portfolio', state.data ? pnlText(state.data) : state.notice);
     table.addRow(header);
-    if (state.data?.stale) {
+    if (state.data) {
       const row = new UITableRow();
-      row.addText('Stale data', new Date(state.data.timestamp).toLocaleString('en-IE'));
+      row.addText(state.data.stale ? 'Stale data' : 'Last updated', new Date(state.data.timestamp).toLocaleString('en-IE'));
       table.addRow(row);
     }
     for (const asset of state.data?.assets ?? []) {

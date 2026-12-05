@@ -33,6 +33,20 @@ class DrawContext {
 class ListWidget {
   setPadding(...padding) { this.padding = padding; }
   addImage(canvas) { this.canvas = canvas; return { centerAlignImage() {}, applyFittingContentMode() {} }; }
+  addStack() {
+    return {
+      centerAlignContent() {}, setAction() {}, addImage: canvas => this.addImage(canvas),
+      addStack: () => {
+        const button = {
+          centerAlignContent() {}, addSpacer() {},
+          addText(text) { this.label = text; return {}; },
+          setAction(title, { id }) { this.action = { title, id }; },
+        };
+        this.refreshButton = button;
+        return button;
+      },
+    };
+  }
 }
 const Font = {
   boldSystemFont: size => ({ size, weight: 'bold' }),
@@ -40,8 +54,12 @@ const Font = {
   systemFont: size => ({ size, weight: 'regular' }),
 };
 
-const mocks = { Color, Size, Rect, Point, Path, Font, DrawContext, ListWidget, URLScheme: { forRunningScript: () => 'scriptable:///run/Sample' } };
-export const runtime = vm.runInNewContext(`${code.replace(/await main\(\);\s*$/, '')}\n({ makeWidget, validPortfolio, normalizeOrigin })`, mocks);
+export function widgetRuntime(version = '18.0') {
+  const mocks = { Color, Size, Rect, Point, Path, Font, DrawContext, ListWidget,
+    Device: { systemVersion: () => version }, URLScheme: { forRunningScript: () => 'scriptable:///run/Sample' } };
+  return vm.runInNewContext(`${code.replace(/await main\(\);\s*$/, '')}\n({ makeWidget, validPortfolio, normalizeOrigin })`, mocks);
+}
+export const runtime = widgetRuntime();
 
 const timestamp = Date.UTC(2026, 11, 5, 10, 0);
 const totalValue = 1340.75;

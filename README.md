@@ -6,13 +6,16 @@ A read-only crypto portfolio widget for iPhone that works with **Revolut X, Krak
 
 [![Deploy to Cloudflare](https://deploy.workers.cloudflare.com/button)](https://deploy.workers.cloudflare.com/?url=https://github.com/toxincekkk/crypto-portfolio-lockscreen)
 
+> [!TIP]
+> **Install with AI.** [Copy the setup prompt](#set-up-with-an-ai-assistant) into an assistant that can use your computer. It can help you deploy the Worker, connect your exchange, and set up your phone.
+
 ![Two iPhone widget layouts with demo data. The transparent Lock Screen widget shows €1,340.75, P&L and a sparkline. The large Home Screen dashboard adds 24-hour change, an expanded chart and illustrative BTC and ETH holdings.](assets/widget-previews.png)
 
-[Quick start](#quick-start) · [Exchange setup](docs/exchanges.md) · [Copy the iPhone script][iphone-script] · [Install Scriptable][scriptable] · [Android setup](docs/android.md)
+[Quick start](#quick-start) · [Set up with an AI assistant](#set-up-with-an-ai-assistant) · [Exchange setup](docs/exchanges.md) · [Copy the iPhone script][iphone-script] · [Install Scriptable][scriptable] · [Android setup](docs/android.md)
 
 | Surface | Shown |
 | --- | --- |
-| iPhone Lock Screen | Total, unrealized P&L, 24-hour sparkline, and up to two allocation percentages |
+| iPhone Lock Screen | Total, unrealized P&L, 24-hour sparkline, last update time, and tap-to-refresh on supported versions |
 | iPhone Home Screen, Large | Total, P&L, 24-hour change, chart, and detailed holdings |
 | Android Home Screen | Tap-to-view EUR portfolio summary using HTTP Shortcuts |
 
@@ -86,7 +89,8 @@ In PowerShell, use `Get-Content -Raw -LiteralPath 'C:\path\to\private.pem' | npx
 
 1. [Install Scriptable][scriptable] and open the [copy-ready script][iphone-script]. Copy the code into a new Scriptable script and run it inside the app.
 2. Enter your **Worker URL** and **widget token**. Scriptable stores the token in Keychain.
-3. Add the **rectangular Scriptable widget** to the Lock Screen or the **large Scriptable widget** to the Home Screen, then select your script. Tap either widget to open the full overview and refresh manually.
+3. Add the **rectangular Scriptable widget** to the Lock Screen or the **large Scriptable widget** to the Home Screen, then select your script. The Lock Screen shows the last portfolio update in your device’s local time. If you already have the widget, replace the code in the existing Scriptable script to keep its connection.
+4. On iOS 17 or later with Scriptable 1.8 or later, the rectangular widget adds a **↻** button. Authenticate with Face ID or your passcode if iOS asks. The button reloads the widget in place. The overview also has a manual refresh. [Scriptable widget actions][scriptable-actions] · [Apple interactive widgets][widgetkit-actions]
 
 **Android**
 
@@ -111,6 +115,23 @@ The Worker returns `null` for unrealized P&L when it cannot verify an entry pric
 If the balance changes, the Worker waits for a new confirmed cost basis. Reconstructing acquisition costs requires a complete account history.
 
 </details>
+
+## Set up with an AI assistant
+
+Paste this prompt into an assistant that can use your computer or terminal. Keep the GitHub link in the prompt so it can read the current instructions.
+
+```text
+Set up this crypto portfolio widget for me on my computer.
+https://github.com/toxincekkk/crypto-portfolio-lockscreen
+
+Read the current README and exchange setup guide from the repository. Ask which supported exchange I use, whether I already have a read-only key, and whether I use iPhone or Android if you do not already know.
+
+Check my OS and prerequisites. Perform the setup steps you can on this computer using my own GitHub and Cloudflare accounts. Use Deploy to Cloudflare if available, or clone the repository and follow the documented Wrangler setup. On Windows, use npm.cmd and npx.cmd if PowerShell blocks the script launchers.
+
+Guide me through any sign-in or approval that needs my interaction. Use only a read-only exchange key. Let me enter exchange credentials and the widget token directly into the relevant Cloudflare Secrets and phone fields. Keep API keys, private PEMs, and tokens out of chat, URLs, Git, and command output.
+
+Verify the Worker responds at /health, then walk me through connecting my phone and confirming that its portfolio loads. Tell me which steps still need my input if you cannot access the phone or complete sign-in.
+```
 
 ## What the backend does
 
@@ -144,4 +165,6 @@ To revoke widget access, rotate or remove `WIDGET_ACCESS_TOKEN` in Cloudflare. W
 [android-play]: https://play.google.com/store/apps/details?id=ch.rmy.android.http_shortcuts
 [android-fdroid]: https://f-droid.org/packages/ch.rmy.android.http_shortcuts/
 [scriptable-widgets]: https://scriptable.app/docs/reference/listwidget/
+[scriptable-actions]: https://scriptable.app/docs/reference/widgetstack/#setactiontitle-options
 [widgetkit]: https://developer.apple.com/documentation/widgetkit/keeping-a-widget-up-to-date/
+[widgetkit-actions]: https://developer.apple.com/documentation/widgetkit/adding-interactivity-to-widgets-and-live-activities

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { fixture, runtime } from './widget-fixture.mjs';
+import { fixture, runtime, widgetRuntime } from './widget-fixture.mjs';
 
 test('one transparent lock screen canvas fits its labels, chart and optional allocation', () => {
   const now = Date.now();
@@ -10,10 +10,22 @@ test('one transparent lock screen canvas fits its labels, chart and optional all
   assert.equal(widget.url, 'scriptable:///run/Sample');
   assert.equal(widget.canvas.opaque, false);
   assert.equal(widget.addAccessoryWidgetBackground, false);
+  assert.equal(widget.refreshButton.label, '↻');
+  assert.equal(widget.refreshButton.action.id, 'refresh-portfolio');
+  assert.equal(widget.canvas.size.width + widget.refreshButton.size.width + 2, 158);
+  const lastSync = new Intl.DateTimeFormat('en-IE', { hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).format(fixture.timestamp);
+  assert.ok(widget.canvas.elements.some(item => item.text === lastSync));
   assert.ok(widget.canvas.elements.some(item => item.type === 'area'));
   assert.ok(widget.canvas.elements.some(item => item.text?.startsWith('BTC ')));
   assert.ok(widget.canvas.elements.some(item => item.text?.startsWith('ETH ')));
   assertCanvasBounds(widget.canvas);
+});
+
+test('iOS 16 shows the last sync time and keeps the full-width tap-to-open layout', () => {
+  const widget = widgetRuntime('16.7').makeWidget({ data: fixture });
+  assert.equal(widget.refreshButton, undefined);
+  assert.equal(widget.canvas.size.width, 158);
+  assert.ok(widget.canvas.elements.some(item => /^\d{2}:\d{2}$/.test(item.text ?? '')));
 });
 
 test('large Home Screen widget shows a chart, allocations, and per-asset values inside its canvas', () => {
