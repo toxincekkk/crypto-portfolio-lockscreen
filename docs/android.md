@@ -4,7 +4,7 @@ Use the same Worker with [HTTP Shortcuts](https://http-shortcuts.rmy.ch/), a fre
 
 ## Set up the shortcut
 
-1. Deploy your Worker and configure its secrets using the [main setup guide](../README.md#2-deploy-your-worker).
+1. Deploy your Worker and configure its secrets using the [main setup guide](../README.md#2-deploy-the-worker).
 2. Install HTTP Shortcuts from [Google Play](https://play.google.com/store/apps/details?id=ch.rmy.android.http_shortcuts) or [F-Droid](https://f-droid.org/packages/ch.rmy.android.http_shortcuts/).
 3. Create a regular HTTP shortcut named **Crypto Portfolio**. Set the method to `GET` and the URL to `https://YOUR-WORKER.workers.dev/portfolio`, using your own Worker URL.
 4. Choose **Bearer Authentication** and enter your **widget access token**. If your version shows custom headers instead, add the header `Authorization` with value `Bearer YOUR_WIDGET_TOKEN`. Use one method. Keep the token out of the URL and do not export a configured shortcut with credentials.
