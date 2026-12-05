@@ -1,10 +1,12 @@
 import assert from 'node:assert/strict';
-import { createHmac, generateKeyPairSync, randomBytes, randomUUID, verify } from 'node:crypto';
+import { generateKeyPairSync, randomUUID, verify } from 'node:crypto';
+import { readFile } from 'node:fs/promises';
 import { DatabaseSync } from 'node:sqlite';
 import { test } from 'node:test';
 import worker, { PortfolioStore } from '../src/worker.mjs';
 import { buildPortfolio, normalizeBalances, normalizeCurrencies, normalizeMarket, referencePrices } from '../src/portfolio.mjs';
 import { makeSignedHeaders, Revolut } from '../src/revolut.mjs';
+import { prepareIphoneScript } from '../scripts/prepare-iphone.mjs';
 
 const now = Date.now();
 const widgetToken = 'a'.repeat(64);
@@ -127,20 +129,27 @@ function storageFixture() {
   };
 }
 
-test('one expiring setup ticket enrolls a single device and permits a retry from that device', async () => {
+test('the prepared iPhone script enrolls one device with a two-hour ticket and permits a retry', async () => {
   const store = new PortfolioStore({ storage: storageFixture() }, env);
   const bindings = { ...env, PORTFOLIO: { getByName: () => ({ fetch: (url, init) => store.fetch(new Request(url, init)) }) } };
-  const makeTicket = seconds => {
-    const body = `setup1.${Math.floor(Date.now() / 1000) + seconds}.${randomBytes(16).toString('hex')}`;
-    return `${body}.${createHmac('sha256', widgetToken).update(body).digest('hex')}`;
-  };
+  const template = await readFile(new URL('../Crypto_Portfolio_V16.js', import.meta.url), 'utf8');
+  const issuedAt = Date.now();
+  const origin = 'https://test.workers.dev';
+  const prepared = prepareIphoneScript(template, `${origin}/`, widgetToken, issuedAt);
+  const ticketFrom = script => /^const SETUP_TICKET = '([^']+)';$/m.exec(script)[1];
+  assert.ok(prepared.script.includes(`const DEFAULT_ORIGIN = "${origin}";`));
+  assert.ok(!prepared.script.includes(widgetToken));
+  assert.equal(prepared.expiresAt.getTime(), Math.floor(issuedAt / 1000) * 1000 + 7_200_000);
+  assert.throws(() => prepareIphoneScript(template, `${origin}/portfolio`, widgetToken), /Worker origin/);
+  assert.throws(() => prepareIphoneScript(template, origin, 'short'), /64 lowercase/);
   const call = (ticket, device, method = 'POST') => worker.fetch(new Request('https://test.workers.dev/widget-setup', {
     method, headers: { Authorization: `Bearer ${ticket}`, 'X-Widget-Device': device },
   }), bindings);
-  const ticket = makeTicket(900), device = randomUUID();
+  const ticket = ticketFrom(prepared.script), device = randomUUID();
   assert.equal((await call(ticket, device, 'GET')).status, 405);
   assert.equal((await call(widgetToken, device)).status, 401);
-  assert.equal((await call(makeTicket(-20), device)).status, 410);
+  const expired = prepareIphoneScript(template, origin, widgetToken, issuedAt - 7_220_000);
+  assert.equal((await call(ticketFrom(expired.script), device)).status, 410);
   const forged = ticket.slice(0, -1) + (ticket.endsWith('0') ? '1' : '0');
   assert.equal((await call(forged, device)).status, 401);
   const accepted = await call(ticket, device);

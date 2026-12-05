@@ -7,7 +7,7 @@ A read-only crypto portfolio widget for iPhone that works with **Revolut X, Krak
 [![Deploy to Cloudflare](https://deploy.workers.cloudflare.com/button)](https://deploy.workers.cloudflare.com/?url=https://github.com/toxincekkk/crypto-portfolio-lockscreen)
 
 > [!TIP]
-> **Install with AI.** [Copy the setup prompt](#set-up-with-an-ai-assistant) into an assistant that can use your computer. It can help you deploy the Worker, connect your exchange, and set up your phone.
+> **Install with AI.** [Copy the setup prompt](#set-up-with-an-ai-assistant) into an assistant that can use your computer. It can guide you through your exchange’s API key setup, deploy the Worker, and prepare a ready-to-paste iPhone `.txt` file.
 
 ![Two iPhone widget layouts with demo data. The transparent Lock Screen widget shows €1,340.75, P&L and a sparkline. The large Home Screen dashboard adds 24-hour change, an expanded chart and illustrative BTC and ETH holdings.](assets/widget-previews.png)
 
@@ -87,8 +87,8 @@ In PowerShell, use `Get-Content -Raw -LiteralPath 'C:\path\to\private.pem' | npx
 
 **iPhone**
 
-1. [Install Scriptable][scriptable] and open the [copy-ready script][iphone-script]. Copy the code into a new Scriptable script and run it inside the app.
-2. Enter your **Worker URL** and **widget token**. Scriptable stores the token in Keychain.
+1. [Install Scriptable][scriptable]. Open your [personalized `.txt` file](#prepare-the-iphone-txt) on the iPhone, copy the full text, and paste it into a new Scriptable script. For manual setup, copy the [generic script][iphone-script].
+2. Run the script once in the app. A personalized copy pairs with your Worker and stores the widget token in Keychain. With the generic script, enter your **Worker URL** and **widget token** when asked.
 3. Add the **rectangular Scriptable widget** to the Lock Screen or the **large Scriptable widget** to the Home Screen, then select your script. The Lock Screen shows the last portfolio update in your device’s local time. If you already have the widget, replace the code in the existing Scriptable script to keep its connection.
 4. On iOS 17 or later with Scriptable 1.8 or later, the rectangular widget adds a **↻** button. Authenticate with Face ID or your passcode if iOS asks. The button reloads the widget in place. The overview also has a manual refresh. [Scriptable widget actions][scriptable-actions] · [Apple interactive widgets][widgetkit-actions]
 
@@ -124,14 +124,26 @@ Paste this prompt into an assistant that can use your computer or terminal. Keep
 Set up this crypto portfolio widget for me on my computer.
 https://github.com/toxincekkk/crypto-portfolio-lockscreen
 
-Read the current README and exchange setup guide from the repository. Ask which supported exchange I use, whether I already have a read-only key, and whether I use iPhone or Android if you do not already know.
+First ask me which exchange I use (Revolut X, Kraken Spot, Coinbase Advanced Trade, or Binance Spot) and whether I have an iPhone or Android. Ask whether I already have a read-only key for that exchange.
 
-Check my OS and prerequisites. Perform the setup steps you can on this computer using my own GitHub and Cloudflare accounts. Use Deploy to Cloudflare if available, or clone the repository and follow the documented Wrangler setup. On Windows, use npm.cmd and npx.cmd if PowerShell blocks the script launchers.
+Read the current README and docs/exchanges.md. Walk me through the exact screens and permissions for my chosen exchange only. Open the official key creation page or guide. Help generate the required key material locally when applicable. Tell me which value goes in EXCHANGE_API_KEY and which goes in EXCHANGE_API_SECRET. Use read-only access and have me complete sign-in and security prompts myself.
 
-Guide me through any sign-in or approval that needs my interaction. Use only a read-only exchange key. Let me enter exchange credentials and the widget token directly into the relevant Cloudflare Secrets and phone fields. Keep API keys, private PEMs, and tokens out of chat, URLs, Git, and command output.
+Check my OS and prerequisites. Perform the setup steps you can on this computer using my own GitHub and Cloudflare accounts. Use Deploy to Cloudflare if available, or follow the documented Wrangler setup. On Windows, use npm.cmd and npx.cmd if needed. Let me enter the exchange credentials and a separate random widget token directly into Cloudflare Secrets. Keep keys, private PEMs, tokens, pairing codes, and portfolio data out of chat, URLs, Git, and command output.
 
-Verify the Worker responds at /health, then walk me through connecting my phone and confirming that its portfolio loads. Tell me which steps still need my input if you cannot access the phone or complete sign-in.
+Verify /health. For iPhone, use the repository's Prepare the iPhone TXT instructions to create a private Crypto_Portfolio_V16.txt on my computer. Have me enter the widget token in the hidden local terminal prompt. Give me the path to the finished file so I can open it in Files, paste the complete text into Scriptable, and run it once. Keep the generated contents private. For Android, follow docs/android.md and prepare the shortcut with my Worker URL while I enter the token myself.
+
+If you cannot access my computer, give me the exact commands to run locally. Report which steps are verified and which still need my input.
 ```
+
+### Prepare the iPhone TXT
+
+After deploying the Worker, open a terminal in your [cloned or downloaded project][repo-zip]. With [Node.js][node] installed, run the command below using the HTTPS URL shown in your Cloudflare Worker dashboard.
+
+```bash
+node scripts/prepare-iphone.mjs https://YOUR-WORKER.workers.dev
+```
+
+Paste your widget token into the hidden prompt. The command checks that your Worker returns a fresh portfolio and creates `Crypto_Portfolio_V16.txt` in the project folder. The file contains a private pairing code valid for two hours and for one device. The helper keeps your exchange credentials in Cloudflare and the permanent widget token out of the file. Transfer the `.txt` privately to your iPhone, then follow [Add your widget](#3-add-your-widget). To generate a fresh copy, move or remove the previous `.txt` first.
 
 ## What the backend does
 
@@ -150,6 +162,7 @@ Verify the Worker responds at /health, then walk me through connecting my phone 
 | `GET /history?trades=BTC&quote=EUR&days=30` | Authenticated exchange trades for Revolut X |
 | `GET /history?transactions=BTC&days=30` | Authenticated account transaction summaries for Revolut X |
 | `GET /diagnostics` | Authenticated sync status |
+| `POST /widget-setup` | First-run iPhone pairing with a private, expiring code |
 
 To revoke widget access, rotate or remove `WIDGET_ACCESS_TOKEN` in Cloudflare. When disconnecting the integration, revoke the API key in your exchange account and remove its credentials from the Worker. The Lock Screen widget displays financial information on your device.
 
