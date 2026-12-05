@@ -1,0 +1,8 @@
+node_modules/
+.wrangler/
+.env*
+.dev.vars*
+*.pem
+*.dpapi
+Crypto_Portfolio_V16.txt
+dist/

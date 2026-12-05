@@ -1,0 +1,8 @@
+{
+  "name": "crypto-portfolio-api",
+  "version": "16.0.0",
+  "private": true,
+  "scripts": {"test": "node --test test/*.test.mjs", "deploy": "wrangler deploy"},
+  "devDependencies": {"wrangler": "4.171.0"},
+  "engines": {"node": ">=22"}
+}

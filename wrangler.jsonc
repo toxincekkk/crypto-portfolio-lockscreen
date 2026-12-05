@@ -1,0 +1,13 @@
+{
+  "$schema": "./node_modules/wrangler/config-schema.json",
+  "name": "crypto-portfolio-api",
+  "main": "src/worker.mjs",
+  "compatibility_date": "2026-12-05",
+  "compatibility_flags": ["fetch_redirect_error"],
+  "workers_dev": true,
+  "preview_urls": false,
+  "observability": {"enabled": false, "logs": {"enabled": false}, "traces": {"enabled": false}},
+  "durable_objects": {"bindings": [{"name": "PORTFOLIO", "class_name": "PortfolioStore"}]},
+  "migrations": [{"tag": "v1", "new_sqlite_classes": ["PortfolioStore"]}],
+  "triggers": {"crons": ["*/15 * * * *"]}
+}
