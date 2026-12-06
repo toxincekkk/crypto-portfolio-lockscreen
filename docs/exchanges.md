@@ -35,4 +35,4 @@ This adapter covers the Spot wallet on Binance.com. Binance.US uses a separate A
 
 Return to [Deploy the Worker](../README.md#2-deploy-the-worker) with your exchange ID, the two exchange credentials, and your widget token.
 
-Each adapter supplies balances and available EUR valuations to the same iPhone widgets and Android shortcut. The Worker records portfolio snapshots from your first successful sync. A full 24-hour chart needs a day of snapshots. The detailed exchange trades, transaction summaries, and candlestick endpoints are available for Revolut X. Unrealized P&L uses the [optional entry prices](../README.md#quick-start) you supply.
+Each adapter supplies balances and available EUR valuations to the same iPhone widgets and Android shortcut. The Worker records portfolio snapshots from your first successful sync. A full 24-hour chart needs a day of snapshots. Revolut X uses completed transactions to update the entry price for purchases in EUR and sales, and also supports detailed trades, transaction summaries, and candlestick endpoints. The other exchanges use the [optional entry prices](../README.md#quick-start) you supply for unrealized P&L.

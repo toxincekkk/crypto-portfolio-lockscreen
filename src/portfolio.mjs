@@ -18,8 +18,8 @@ export function decimal(value) {
 }
 
 const number = value => value === null ? null : Number(value) / Number(SCALE);
-const multiply = (a, b) => a * b / SCALE;
-const divide = (a, b) => a * SCALE / b;
+export const multiply = (a, b) => a * b / SCALE;
+export const divide = (a, b) => a * SCALE / b;
 const percent = (part, total) => total > 0n ? number(divide(part * 100n, total)) : null;
 
 export function normalizeBalances(raw) {
@@ -124,7 +124,7 @@ export function referencePrices(secret) {
   } catch { return {}; }
 }
 
-export function buildPortfolio(balances, market, currencies, references, timestamp, excluded = new Set(), source = SOURCE) {
+export function buildPortfolio(balances, market, currencies, references, timestamp, excluded = new Set(), source = SOURCE, transactionCosts = null) {
   const assets = [];
   let valueSum = 0n, costSum = 0n, positionCount = 0;
   let valuationComplete = true, costBasisComplete = true;
@@ -143,8 +143,12 @@ export function buildPortfolio(balances, market, currencies, references, timesta
       unresolvedSymbols.push(symbol);
     }
     const reference = Object.hasOwn(references, symbol) ? references[symbol] : null;
-    const average = reference?.quantity === quantity ? reference.price : null;
-    const cost = average === null ? null : multiply(quantity, average);
+    const tracked = transactionCosts && Object.hasOwn(transactionCosts, symbol) ? transactionCosts[symbol] : null;
+    const manual = transactionCosts === null && reference?.quantity === quantity;
+    const average = tracked ? (tracked.price ?? divide(tracked.cost, quantity)) : manual ? reference.price : null;
+    const cost = tracked ? tracked.cost : manual ? multiply(quantity, reference.price) : null;
+    const costBasisSource = tracked?.source ?? (manual ? 'confirmed_reference' :
+      reference && reference.quantity !== quantity ? 'reference_quantity_changed' : 'unavailable');
     const pnl = value === null || cost === null ? null : value - cost;
     if (cost === null) costBasisComplete = false;
     if (cost !== null) costSum += cost;
@@ -152,7 +156,7 @@ export function buildPortfolio(balances, market, currencies, references, timesta
     assets.push({
       symbol, quantity: number(quantity), quantityExact, assetType: kind ?? 'unknown',
       averageEntryPrice: number(average), referenceEntryPrice: number(reference?.price ?? null),
-      costBasisSource: average === null ? (reference ? 'reference_quantity_changed' : 'unavailable') : 'confirmed_reference',
+      costBasisSource,
       currentPrice: number(price?.price ?? null), currentValue: number(value),
       priceMethod: price?.method ?? null, pricePair: price?.pair ?? null,
       profitLoss: number(pnl), profitLossPercent: pnl === null ? null : percent(pnl, cost),

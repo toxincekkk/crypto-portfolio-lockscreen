@@ -68,10 +68,14 @@ export class Revolut {
 
   transactions(symbol, days, cursor) {
     requireSymbol(symbol);
-    const end_date = this.now();
+    const end = this.now();
+    return this.transactionPage(end - days * 24 * HOUR, end, cursor, symbol);
+  }
+
+  transactionPage(start, end, cursor, symbol) {
     return this.#get('/transactions', {
-      start_date: end_date - days * 24 * HOUR, end_date, currencies: symbol,
-      limit: 100, ...(cursor && { cursor }),
+      start_date: start, end_date: end, ...(symbol && { currencies: symbol }),
+      limit: symbol ? 100 : 1000, ...(cursor && { cursor }),
     }, true);
   }
 

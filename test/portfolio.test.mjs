@@ -61,7 +61,7 @@ test('staked and reserved units count once; fiat, excluded symbols, and sub-cent
   assert.equal(p.assets[0].allocationPercent, 100);
 });
 
-test('a new holding or changed quantity leaves unverified entry cost blank', () => {
+test('a change without a reconciled cost still leaves unverified entry cost blank', () => {
   const p = calculate([{ ...btc, total: '0.006' }, { currency: 'ETH', total: '0.01' }]);
   assert.equal(p.totalValue, 422);
   assert.deepEqual(p.assets.map(a => a.symbol), ['BTC', 'ETH']);
@@ -128,6 +128,103 @@ function storageFixture() {
     get: async key => kv.get(key), put: async (key, value) => kv.set(key, value),
   };
 }
+
+test('Revolut refresh reconciles sales and EUR buys across pages and advances the stored cost', async () => {
+  const storage = storageFixture();
+  const anchor = Date.now() - 3_600_000;
+  const config = { ...env, PORTFOLIO_REFERENCE: '{"BTC":{"quantity":"10","price":"100"}}',
+    PORTFOLIO_REFERENCE_AT: new Date(anchor).toISOString() };
+  const store = new PortfolioStore({ storage }, config);
+  let quantity = '8', ethQuantity = '1';
+  const leg = (currency, amount) => ({ currency, amount, account: { type: 'revolut_x' } });
+  const transaction = (id, type, time, source, destination) => ({
+    id, type, created_date: time, processed_date: time, status: 'completed', source, destination,
+  });
+  const sell = transaction('sale', 'sell', anchor + 100, leg('BTC', '4'), leg('EUR', '600'));
+  const buy = transaction('buy', 'buy', anchor + 200, leg('EUR', '400'), leg('BTC', '2'));
+  const firstEth = transaction('new', 'buy', anchor + 300, leg('EUR', '900'), leg('ETH', '1'));
+  let movements = [firstEth, buy];
+  let historyStatus = 200, historyCalls = 0;
+  store.revolut = new Revolut(config, async url => {
+    if (url.pathname.endsWith('/balances')) {
+      return Response.json([{ currency: 'BTC', total: quantity }, { currency: 'ETH', total: ethQuantity }]);
+    }
+    if (url.pathname.endsWith('/transactions')) {
+      historyCalls++;
+      if (historyStatus !== 200) return new Response('', { status: historyStatus, headers: { 'Retry-After': '750000' } });
+      if (url.searchParams.has('cursor')) return Response.json({ data: [buy, sell], metadata: {} });
+      return Response.json({ data: movements, metadata: { next_cursor: 'page2' } });
+    }
+    return Response.json(url.pathname.endsWith('/tickers') ? marketPayload(Date.now()) : catalogPayload);
+  });
+  const refresh = async () => {
+    const cached = storage.kv.get('portfolio');
+    if (cached) storage.kv.set('portfolio', { ...cached, expires: 0 });
+    return (await store.fetch(new Request('https://portfolio.internal/portfolio'))).json();
+  };
+  const first = await refresh();
+  assert.equal(first.costBasisComplete, true);
+  assert.equal(first.totalCost, 1900);
+  assert.equal(first.assets.find(a => a.symbol === 'BTC').averageEntryPrice, 125);
+  assert.equal(first.assets.find(a => a.symbol === 'ETH').averageEntryPrice, 900);
+  assert.equal(first.assets[0].costBasisSource, 'revolut_transactions');
+  assert.equal('basis' in first, false);
+  assert.equal(historyCalls, 2);
+
+  const firstSync = storage.kv.get('portfolio').value.basis.BTC.asOf;
+  movements = [
+    transaction('second-buy', 'buy', firstSync + 2, leg('EUR', '200'), leg('BTC', '1')),
+    transaction('second-sale', 'sell', firstSync + 1, leg('BTC', '1'), leg('EUR', '300')),
+    ...movements,
+  ];
+  await new Promise(resolve => setTimeout(resolve, 10));
+  const sameQuantity = await refresh();
+  assert.equal(sameQuantity.assets[0].quantity, 8);
+  assert.equal(sameQuantity.assets[0].averageEntryPrice, 134.375);
+  assert.equal(sameQuantity.totalCost, 1975);
+  assert.equal((await refresh()).totalCost, 1975);
+
+  historyStatus = 429;
+  quantity = '9';
+  const afterError = await refresh();
+  assert.equal(afterError.totalValue, 605000);
+  assert.equal(afterError.stale, false);
+  assert.equal(afterError.costBasisComplete, false);
+  assert.equal(storage.kv.get('portfolio').value.basis.BTC.cost, 1075n * 10n ** 18n);
+  const callsAtError = historyCalls;
+  await refresh();
+  assert.equal(historyCalls, callsAtError);
+});
+
+test('Revolut entry cost stays unavailable after an unexplained deposit until the position is closed and reopened', async () => {
+  const storage = storageFixture();
+  const store = new PortfolioStore({ storage }, env);
+  const time = Date.now() - 500;
+  const leg = (currency, amount) => ({ currency, amount, account: { type: 'revolut_x' } });
+  const deposit = { id: 'deposit', type: 'receive', status: 'completed', created_date: time,
+    destination: leg('ETH', '2') };
+  let rows = [deposit], quantity = '2';
+  store.revolut = new Revolut(env, async url => {
+    if (url.pathname.endsWith('/balances')) return Response.json([{ currency: 'ETH', total: quantity }]);
+    if (url.pathname.endsWith('/transactions')) return Response.json({ data: rows, metadata: {} });
+    return Response.json(url.pathname.endsWith('/tickers') ? marketPayload(Date.now()) : catalogPayload);
+  });
+  const endpoint = () => store.fetch(new Request('https://portfolio.internal/portfolio'));
+  const unknown = await (await endpoint()).json();
+  assert.equal(unknown.totalValue, 4000);
+  assert.equal(unknown.totalCost, null);
+  assert.equal(unknown.costBasisComplete, false);
+  rows = [
+    { id: 'reopened', type: 'buy', status: 'completed', created_date: time + 2, source: leg('EUR', '700'), destination: leg('ETH', '1') },
+    { id: 'closed', type: 'sell', status: 'completed', created_date: time + 1, source: leg('ETH', '2'), destination: leg('EUR', '1500') },
+    deposit,
+  ];
+  quantity = '1';
+  storage.kv.set('portfolio', { ...storage.kv.get('portfolio'), expires: 0 });
+  const recovered = await (await endpoint()).json();
+  assert.equal(recovered.totalCost, 700);
+  assert.equal(recovered.costBasisComplete, true);
+});
 
 test('the prepared iPhone script enrolls one device with a two-hour ticket and permits a retry', async () => {
   const store = new PortfolioStore({ storage: storageFixture() }, env);

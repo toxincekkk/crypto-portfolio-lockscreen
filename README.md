@@ -112,7 +112,9 @@ The Worker returns `null` for unrealized P&L when it cannot verify an entry pric
 {"BTC":{"quantity":"0.01","price":"60000.00"},"ETH":{"quantity":"0.2","price":"2500.00"}}
 ```
 
-If the balance changes, the Worker waits for a new confirmed cost basis. Reconstructing acquisition costs requires a complete account history.
+For Revolut X, the Worker reads completed transactions on refresh and verifies them against your current holdings. A sale reduces the remaining cost proportionally. An EUR purchase adds the amount reported by the transaction API and recalculates the weighted average entry price. The Worker can start from zero if it can reconcile up to 30 days of transactions, then continue from its last verified state.
+
+To start from an existing confirmed position, set `PORTFOLIO_REFERENCE_AT` to the date and time when the reference quantities and prices were accurate, such as `2026-01-15T12:00:00Z`. The initial sync can apply up to 30 days of changes from that point. Incoming transfers, rewards, purchases with no EUR cost, and missing history can leave the entry price unavailable. Kraken, Coinbase and Binance use the manual reference above.
 
 </details>
 

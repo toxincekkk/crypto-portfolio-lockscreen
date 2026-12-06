@@ -1,6 +1,7 @@
 import { Revolut, UpstreamError, HOUR, REGION, SYMBOL } from './revolut.mjs';
 import { exchangeConfig, extraExchange, storeName } from './exchanges.mjs';
 import { buildPortfolio, decimal, marketAssetTypes, normalizeBalances, normalizeCurrencies, normalizeMarket, publicPrice, referencePrices } from './portfolio.mjs';
+import { syncRevolutCost } from './revolut-cost.mjs';
 
 const MINUTE = 60_000;
 const DAY = 24 * HOUR;
@@ -168,7 +169,7 @@ export class PortfolioStore {
         throw new UpstreamError(cached.error, cached.status);
       }
       try {
-        const value = await task();
+        const value = await task(cached?.value);
         await this.storage.put(key, { value, expires: Date.now() + ttl });
         return { value, stale: false };
       } catch (error) {
@@ -192,21 +193,39 @@ export class PortfolioStore {
 
   async #refresh() {
     if (!this.config.configured) throw new UpstreamError(this.exchange ? 'exchange_not_configured' : 'revolut_not_configured');
-    return this.#cached('portfolio', QUOTE_TTL, async () => {
+    return this.#cached('portfolio', QUOTE_TTL, async previous => {
       // Fetch authenticated balances first so a market failure cannot hide an auth failure.
+      const observedAt = Date.now();
       const balances = normalizeBalances(await (this.exchange ?? this.revolut).balances());
       const market = await this.#market();
       if (market.stale) throw new UpstreamError(market.reason);
       const catalog = this.exchange ? { value: marketAssetTypes(market.value.pairs) }
         : await this.#cached('catalog', DAY, async () => normalizeCurrencies(await this.revolut.currencies()));
+      const references = referencePrices(this.env.PORTFOLIO_REFERENCE);
+      let costs = null, basis, basisError, basisRetryAt;
+      if (this.revolut) {
+        costs = {};
+        if (previous?.basisRetryAt > observedAt) {
+          ({ basis, basisError, basisRetryAt } = previous);
+        } else {
+          const held = balances.filter(row => row.quantity > 0n && catalog.value[row.symbol] === 'crypto' && !this.excluded.has(row.symbol));
+          const referenceAt = Date.parse(this.env.PORTFOLIO_REFERENCE_AT ?? '');
+          const result = await syncRevolutCost(this.revolut, held, references, previous, referenceAt, observedAt);
+          ({ costs, basis } = result);
+          if (result.error) {
+            basisError = result.error.code;
+            basisRetryAt = observedAt + Math.max(result.error.retryMs, BACKOFF);
+          }
+        }
+      }
       const now = Date.now();
-      const portfolio = buildPortfolio(balances, market.value, catalog.value, referencePrices(this.env.PORTFOLIO_REFERENCE), now, this.excluded, this.config.source);
+      const portfolio = buildPortfolio(balances, market.value, catalog.value, references, now, this.excluded, this.config.source, costs);
       if (catalog.stale) portfolio.catalogStale = true;
       if (portfolio.totalValue !== null) {
         this.storage.sql.exec('INSERT OR IGNORE INTO samples (bucket, timestamp, total) VALUES (?, ?, ?)', Math.floor(now / SAMPLE), now, portfolio.totalValue);
         this.storage.sql.exec('DELETE FROM samples WHERE bucket < ?', Math.floor((now - 31 * DAY) / SAMPLE));
       }
-      return portfolio;
+      return this.revolut ? { ...portfolio, basis, basisError, basisRetryAt } : portfolio;
     });
   }
 
@@ -219,7 +238,7 @@ export class PortfolioStore {
 
   async #portfolio(hours) {
     const data = await this.#refresh();
-    const p = data.value;
+    const { basis, basisError, basisRetryAt, ...p } = data.value;
     const history = this.#history(p.timestamp, hours);
     if (p.totalValue !== null && history.at(-1)?.timestamp !== p.timestamp) history.push({ timestamp: p.timestamp, totalValue: p.totalValue });
     const dayAgo = p.timestamp - DAY;
@@ -312,6 +331,7 @@ export class PortfolioStore {
             ...(this.exchange ? {} : { revolutConfigured: this.config.configured }),
             lastPortfolioTimestamp: portfolio?.value?.timestamp ?? null, lastMarketTimestamp: market?.value?.timestamp ?? null,
             lastPortfolioError: portfolio?.error ?? null, lastUpstreamStatus: portfolio?.status || null,
+            lastCostBasisError: portfolio?.value?.basisError ?? null,
             lastMarketError: market?.error ?? null, historyPoints: this.storage.sql.exec('SELECT COUNT(*) AS count FROM samples').one().count });
         }
         default: return failure('not_found', 404);
