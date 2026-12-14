@@ -1,6 +1,6 @@
 # Crypto Portfolio Lock Screen
 
-A read-only crypto portfolio widget for iPhone that works with **Revolut X, Kraken Spot, Coinbase Advanced Trade, and Binance Spot**. It has a transparent Lock Screen layout and a large Home Screen dashboard. Both show EUR value, unrealized P&L when you provide entry prices, and a 24-hour chart. The large widget adds individual holdings, allocation, and 24-hour change. Android can use the same backend with a tap-to-view shortcut.
+A read-only crypto portfolio widget for iPhone that works with **Revolut X, Kraken Spot, Coinbase Advanced Trade, and Binance Spot**. Its rectangular Lock Screen widget and three Home Screen sizes show EUR value, unrealized P&L when you provide entry prices, and a 24-hour chart. The large widget adds individual holdings, allocation, and 24-hour change. Android can use the same backend with a tap-to-view shortcut.
 
 **Your exchange → Cloudflare Worker → Scriptable**
 
@@ -9,13 +9,20 @@ A read-only crypto portfolio widget for iPhone that works with **Revolut X, Krak
 > [!TIP]
 > **Install with AI.** [Copy the setup prompt](#set-up-with-an-ai-assistant) into an assistant that can use your computer. It can guide you through your exchange’s API key setup, deploy the Worker, and prepare a ready-to-paste iPhone `.txt` file.
 
+**Scriptable V17.1** uses Slovak interface labels and EUR formatting. The script and pairing file retain their V16 filenames for compatibility with existing links and setup tools.
+
+<details><summary>Previous V16 layouts</summary>
+
 ![Two iPhone widget layouts with demo data. The transparent Lock Screen widget shows €1,340.75, P&L and a sparkline. The large Home Screen dashboard adds 24-hour change, an expanded chart and illustrative BTC and ETH holdings.](assets/widget-previews.png)
+
+</details>
 
 [Quick start](#quick-start) · [Set up with an AI assistant](#set-up-with-an-ai-assistant) · [Exchange setup](docs/exchanges.md) · [Copy the iPhone script][iphone-script] · [Install Scriptable][scriptable] · [Android setup](docs/android.md)
 
 | Surface | Shown |
 | --- | --- |
 | iPhone Lock Screen | Total, unrealized P&L, 24-hour sparkline, last update time, and tap-to-refresh on supported versions |
+| iPhone Home Screen, Small and Medium | Total, P&L, chart and 24-hour percentage change. Medium adds an allocation ring. |
 | iPhone Home Screen, Large | Total, P&L, 24-hour change, chart, and detailed holdings |
 | Android Home Screen | Tap-to-view EUR portfolio summary using HTTP Shortcuts |
 
@@ -89,8 +96,12 @@ In PowerShell, use `Get-Content -Raw -LiteralPath 'C:\path\to\private.pem' | npx
 
 1. [Install Scriptable][scriptable]. Open your [personalized `.txt` file](#prepare-the-iphone-txt) on the iPhone, copy the full text, and paste it into a new Scriptable script. For manual setup, copy the [generic script][iphone-script].
 2. Run the script once in the app. A personalized copy pairs with your Worker and stores the widget token in Keychain. With the generic script, enter your **Worker URL** and **widget token** when asked.
-3. Add the **rectangular Scriptable widget** to the Lock Screen or the **large Scriptable widget** to the Home Screen, then select your script. The Lock Screen shows the last portfolio update in your device’s local time. If you already have the widget, replace the code in the existing Scriptable script to keep its connection.
+3. Add the **rectangular Scriptable widget** to the Lock Screen or the **small, medium or large Scriptable widget** to the Home Screen, then select your script. The Lock Screen shows the last portfolio update in your device’s local time. If you already have the widget, replace the code in the existing Scriptable script to keep its connection.
 4. On iOS 17 or later with Scriptable 1.8 or later, the rectangular widget adds a **↻** button. Authenticate with Face ID or your passcode if iOS asks. The button reloads the widget in place. The overview also has a manual refresh. [Scriptable widget actions][scriptable-actions] · [Apple interactive widgets][widgetkit-actions]
+
+The medium and large allocation rings match each color to its ticker. With more than four holdings, the ring groups the smaller positions under **+N** after the top three. Tap the widget for the full list and select a holding for details.
+
+Set the widget parameter to `private` to hide euro amounts on that widget. Percentages, symbols and the chart can still be visible. The in-app overview shows full amounts.
 
 **Android**
 

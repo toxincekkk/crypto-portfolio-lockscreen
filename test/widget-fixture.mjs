@@ -54,8 +54,8 @@ const Font = {
   systemFont: size => ({ size, weight: 'regular' }),
 };
 
-export function widgetRuntime(version = '18.0') {
-  const mocks = { Color, Size, Rect, Point, Path, Font, DrawContext, ListWidget,
+export function widgetRuntime(version = '18.0', widgetParameter = '') {
+  const mocks = { args: { widgetParameter }, Color, Size, Rect, Point, Path, Font, DrawContext, ListWidget,
     Device: { systemVersion: () => version }, URLScheme: { forRunningScript: () => 'scriptable:///run/Sample' } };
   return vm.runInNewContext(`${code.replace(/await main\(\);\s*$/, '')}\n({ makeWidget, validPortfolio, normalizeOrigin })`, mocks);
 }

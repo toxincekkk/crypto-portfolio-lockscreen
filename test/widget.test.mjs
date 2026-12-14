@@ -13,7 +13,7 @@ test('one transparent lock screen canvas fits its labels, chart and optional all
   assert.equal(widget.refreshButton.label, '↻');
   assert.equal(widget.refreshButton.action.id, 'refresh-portfolio');
   assert.equal(widget.canvas.size.width + widget.refreshButton.size.width + 2, 158);
-  const lastSync = new Intl.DateTimeFormat('en-IE', { hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).format(fixture.timestamp);
+  const lastSync = new Intl.DateTimeFormat('sk-SK', { hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).format(fixture.timestamp);
   assert.ok(widget.canvas.elements.some(item => item.text === lastSync));
   assert.ok(widget.canvas.elements.some(item => item.type === 'area'));
   assert.ok(widget.canvas.elements.some(item => item.text?.startsWith('BTC ')));
@@ -25,17 +25,17 @@ test('iOS 16 shows the last sync time and keeps the full-width tap-to-open layou
   const widget = widgetRuntime('16.7').makeWidget({ data: fixture });
   assert.equal(widget.refreshButton, undefined);
   assert.equal(widget.canvas.size.width, 158);
-  assert.ok(widget.canvas.elements.some(item => /^\d{2}:\d{2}$/.test(item.text ?? '')));
+  assert.ok(widget.canvas.elements.some(item => /^\d{1,2}:\d{2}$/.test(item.text ?? '')));
 });
 
 test('large Home Screen widget shows a chart, allocations, and per-asset values inside its canvas', () => {
   const widget = runtime.makeWidget({ data: fixture }, 'large');
   assert.equal(widget.canvas.opaque, true);
   const labels = widget.canvas.elements.map(item => item.text).filter(Boolean);
-  assert.ok(labels.includes('Holdings'));
+  assert.ok(labels.includes('POZÍCIE'));
   assert.ok(labels.includes('BTC'));
   assert.ok(labels.includes('ETH'));
-  assert.ok(labels.some(label => label.startsWith('24h change')));
+  assert.ok(labels.some(label => label.startsWith('Zmena za 24 h')));
   assert.ok(widget.canvas.elements.some(item => item.type === 'area'));
   assertCanvasBounds(widget.canvas);
 });
@@ -51,7 +51,7 @@ function assertCanvasBounds(canvas) {
 
 test('widget distinguishes old data, no history and unavailable data', () => {
   const states = [
-    { data: { ...fixture, stale: true, history: [] }, labels: ['Stale data', 'Collecting history'] },
+    { data: { ...fixture, stale: true, history: [] }, labels: ['STARÉ DÁTA', 'Zbieram históriu'] },
     { notice: 'Portfolio unavailable', labels: ['Portfolio unavailable'] },
   ];
   for (const state of states) {
@@ -70,3 +70,35 @@ test('widget refuses unsecured origins and malformed responses', () => {
   assert.equal(runtime.validPortfolio({ ...fixture, assets: null }), false);
 });
 
+
+test('allocation keys match arc colors and group only portfolios with more than four holdings', () => {
+  const symbols = ['HBAR', 'BTC', 'ETH', 'SOL', 'DOT', 'BCH'];
+  for (const count of [1, 2, 3, 4, 5, 6]) {
+    const assets = symbols.slice(0, count).map(symbol => ({
+      symbol, quantity: 1, currentValue: 100, allocationPercent: 100 / count,
+    }));
+    for (const family of ['medium', 'large']) {
+      const { canvas } = runtime.makeWidget({ data: { ...fixture, assets } }, family);
+      assertCanvasBounds(canvas);
+      const ring = canvas.elements.filter(e => e.rect?.x > 250 && e.rect.y < 90);
+      const names = ring.filter(e => e.type === 'label').map(e => e.text);
+      const expected = count <= 4 ? symbols.slice(0, count) : [...symbols.slice(0, 3), '+' + (count - 3)];
+      assert.deepEqual(names, expected);
+      const keys = ring.filter(e => e.type === 'ellipse').map(e => e.color.hex);
+      const arcs = canvas.elements.filter(e => e.type === 'line' && e.width === 4).slice(1);
+      assert.deepEqual(keys, arcs.map(e => e.color.hex));
+    }
+  }
+});
+
+test('private mode hides amounts but preserves percentages on each chart layout', () => {
+  const privateRuntime = widgetRuntime('18.0', 'private');
+  for (const family of ['accessoryRectangular', 'small', 'medium', 'large']) {
+    const { canvas } = privateRuntime.makeWidget({ data: fixture }, family);
+    assertCanvasBounds(canvas);
+    const labels = canvas.elements.map(e => e.text).filter(Boolean);
+    assert.ok(labels.includes('•••• €'));
+    assert.ok(labels.some(label => label.includes('%')));
+    assert.ok(!labels.some(label => /\d\s*€/.test(label)));
+  }
+});
